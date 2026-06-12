@@ -480,21 +480,18 @@ function exchange_impl!(
         reqr = MPI.Irecv!(buff_rcv,rank_rcv,EXCHANGE_IMPL_TAG,comm)
         push!(req_all,reqr)
     end
-    for (i,id_snd) in enumerate(graph.snd.item)
+    for (i,id_snd) in enumerate(graph.snd.item_ref[])
         rank_snd = id_snd-1
         buff_snd = view(snd.item,i:i)
         reqs = MPI.Isend(buff_snd,rank_snd,EXCHANGE_IMPL_TAG,comm)
         push!(req_all,reqs)
     end
-    @async begin
-        @static if isdefined(MPI,:Testall)
-            while ! MPI.Testall(req_all)
-                yield()
-            end
+    state = (snd,rcv)
+    @fake_async begin
+        @static if isdefined(MPI,:Waitall)
+            GC.@preserve state MPI.Waitall(req_all)
         else
-            while ! MPI.Testall!(req_all)[1]
-                yield()
-            end
+            GC.@preserve state MPI.Waitall!(req_all)
         end
         rcv
     end
@@ -511,8 +508,8 @@ function exchange_impl!(
     @assert graph.rcv.comm === graph.snd.comm
     comm = graph.rcv.comm
     req_all = MPI.Request[]
-    data_snd = JaggedArray(snd.item)
-    data_rcv = rcv.item
+    data_snd = JaggedArray(snd.item_ref[])
+    data_rcv = rcv.item_ref[]
     @assert isa(data_rcv,JaggedArray)
     for (i,id_rcv) in enumerate(graph.rcv.item)
         rank_rcv = id_rcv-1
@@ -521,22 +518,19 @@ function exchange_impl!(
         reqr = MPI.Irecv!(buff_rcv,rank_rcv,EXCHANGE_IMPL_TAG,comm)
         push!(req_all,reqr)
     end
-    for (i,id_snd) in enumerate(graph.snd.item)
+    for (i,id_snd) in enumerate(graph.snd.item_ref[])
         rank_snd = id_snd-1
         ptrs_snd = data_snd.ptrs
         buff_snd = view(data_snd.data,ptrs_snd[i]:(ptrs_snd[i+1]-1))
         reqs = MPI.Isend(buff_snd,rank_snd,EXCHANGE_IMPL_TAG,comm)
         push!(req_all,reqs)
     end
-    @async begin
-        @static if isdefined(MPI,:Testall)
-            while ! MPI.Testall(req_all)
-                yield()
-            end
+    state = (snd,rcv)
+    @fake_async begin
+        @static if isdefined(MPI,:Waitall)
+            GC.@preserve state MPI.Waitall(req_all)
         else
-            while ! MPI.Testall!(req_all)[1]
-                yield()
-            end
+            GC.@preserve state MPI.Waitall!(req_all)
         end
         rcv
     end
